@@ -1,0 +1,163 @@
+[NbConvertApp] Converting notebook 03_nlp_analysis.ipynb to notebook
+Traceback (most recent call last):
+  File "/home/zorla1m/.local/bin/jupyter-nbconvert", line 8, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "/home/zorla1m/.local/lib/python3.12/site-packages/jupyter_core/application.py", line 284, in launch_instance
+    super().launch_instance(argv=argv, **kwargs)
+  File "/home/zorla1m/.local/lib/python3.12/site-packages/traitlets/config/application.py", line 1075, in launch_instance
+    app.start()
+  File "/home/zorla1m/.local/lib/python3.12/site-packages/nbconvert/nbconvertapp.py", line 420, in start
+    self.convert_notebooks()
+  File "/home/zorla1m/.local/lib/python3.12/site-packages/nbconvert/nbconvertapp.py", line 597, in convert_notebooks
+    self.convert_single_notebook(notebook_filename)
+  File "/home/zorla1m/.local/lib/python3.12/site-packages/nbconvert/nbconvertapp.py", line 563, in convert_single_notebook
+    output, resources = self.export_single_notebook(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/zorla1m/.local/lib/python3.12/site-packages/nbconvert/nbconvertapp.py", line 487, in export_single_notebook
+    output, resources = self.exporter.from_filename(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/zorla1m/.local/lib/python3.12/site-packages/nbconvert/exporters/exporter.py", line 201, in from_filename
+    return self.from_file(f, resources=resources, **kw)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/zorla1m/.local/lib/python3.12/site-packages/nbconvert/exporters/exporter.py", line 220, in from_file
+    return self.from_notebook_node(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/zorla1m/.local/lib/python3.12/site-packages/nbconvert/exporters/notebook.py", line 36, in from_notebook_node
+    nb_copy, resources = super().from_notebook_node(nb, resources, **kw)
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/zorla1m/.local/lib/python3.12/site-packages/nbconvert/exporters/exporter.py", line 154, in from_notebook_node
+    nb_copy, resources = self._preprocess(nb_copy, resources)
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/zorla1m/.local/lib/python3.12/site-packages/nbconvert/exporters/exporter.py", line 353, in _preprocess
+    nbc, resc = preprocessor(nbc, resc)
+                ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/zorla1m/.local/lib/python3.12/site-packages/nbconvert/preprocessors/base.py", line 48, in __call__
+    return self.preprocess(nb, resources)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/zorla1m/.local/lib/python3.12/site-packages/nbconvert/preprocessors/execute.py", line 103, in preprocess
+    self.preprocess_cell(cell, resources, index)
+  File "/home/zorla1m/.local/lib/python3.12/site-packages/nbconvert/preprocessors/execute.py", line 124, in preprocess_cell
+    cell = self.execute_cell(cell, index, store_history=True)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/zorla1m/.local/lib/python3.12/site-packages/jupyter_core/utils/__init__.py", line 165, in wrapped
+    return loop.run_until_complete(inner)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/asyncio/base_events.py", line 687, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "/home/zorla1m/.local/lib/python3.12/site-packages/nbclient/client.py", line 1062, in async_execute_cell
+    await self._check_raise_for_error(cell, cell_index, exec_reply)
+  File "/home/zorla1m/.local/lib/python3.12/site-packages/nbclient/client.py", line 918, in _check_raise_for_error
+    raise CellExecutionError.from_cell_and_msg(cell, exec_reply_content)
+nbclient.exceptions.CellExecutionError: An error occurred while executing the following cell:
+------------------
+model = AutoModelForSequenceClassification.from_pretrained(
+    BERT_MODEL, num_labels=NUM_LABELS,
+)
+
+training_args = TrainingArguments(
+    output_dir=str(MODEL_DIR / 'bert_emotion'),
+    num_train_epochs=2,
+    per_device_train_batch_size=8,
+    per_device_eval_batch_size=16,
+    eval_strategy='epoch',
+    save_strategy='epoch',
+    logging_steps=100,
+    load_best_model_at_end=True,
+    metric_for_best_model='f1_macro',
+    seed=SEED,
+    report_to='none',
+    fp16=False,
+    dataloader_num_workers=0,
+)
+
+
+def compute_metrics(eval_pred):
+    logits, labels = eval_pred
+    preds = np.argmax(logits, axis=-1)
+    return {
+        'accuracy': accuracy_score(labels, preds),
+        'f1_macro': f1_score(labels, preds, average='macro'),
+        'f1_weighted': f1_score(labels, preds, average='weighted'),
+    }
+
+
+trainer = Trainer(
+    model=model,
+    args=training_args,
+    train_dataset=train_ds,
+    eval_dataset=test_ds,
+    compute_metrics=compute_metrics,
+)
+
+print('Запуск обучения BERT...')
+trainer.train()
+------------------
+
+----- stderr -----
+[1mBertForSequenceClassification LOAD REPORT[0m from: bert-base-uncased
+Key                                        | Status     | 
+-------------------------------------------+------------+-
+cls.predictions.transform.LayerNorm.bias   | UNEXPECTED | 
+cls.predictions.transform.LayerNorm.weight | UNEXPECTED | 
+cls.predictions.transform.dense.bias       | UNEXPECTED | 
+cls.seq_relationship.weight                | UNEXPECTED | 
+cls.seq_relationship.bias                  | UNEXPECTED | 
+cls.predictions.bias                       | UNEXPECTED | 
+cls.predictions.transform.dense.weight     | UNEXPECTED | 
+classifier.weight                          | MISSING    | 
+classifier.bias                            | MISSING    | 
+
+Notes:
+- UNEXPECTED:	can be ignored when loading from different task/architecture; not ok if you expect identical arch.
+- MISSING:	those params were newly initialized because missing from the checkpoint. Consider training on your downstream task.
+------------------
+
+[31m---------------------------------------------------------------------------[39m
+[31mImportError[39m                               Traceback (most recent call last)
+[36mCell[39m[36m [39m[32mIn[7][39m[32m, line 5[39m
+[32m      1[39m model = AutoModelForSequenceClassification.from_pretrained(
+[32m      2[39m     BERT_MODEL, num_labels=NUM_LABELS,
+[32m      3[39m )
+[32m      4[39m 
+[32m----> [39m[32m5[39m training_args = TrainingArguments(
+[32m      6[39m     output_dir=str(MODEL_DIR / [33m'bert_emotion'[39m),
+[32m      7[39m     num_train_epochs=[32m2[39m,
+[32m      8[39m     per_device_train_batch_size=[32m8[39m,
+
+[36mFile [39m[32m<string>:112[39m, in [36m__create_fn__.<locals>.__init__[39m[34m(self, output_dir, per_device_train_batch_size, num_train_epochs, max_steps, learning_rate, lr_scheduler_type, lr_scheduler_kwargs, warmup_steps, optim, optim_args, weight_decay, adam_beta1, adam_beta2, adam_epsilon, optim_target_modules, gradient_accumulation_steps, average_tokens_across_devices, max_grad_norm, label_smoothing_factor, bf16, fp16, bf16_full_eval, fp16_full_eval, tf32, gradient_checkpointing, gradient_checkpointing_kwargs, torch_compile, torch_compile_backend, torch_compile_mode, use_liger_kernel, liger_kernel_config, use_cache, neftune_noise_alpha, torch_empty_cache_steps, auto_find_batch_size, logging_strategy, logging_steps, logging_first_step, log_on_each_node, logging_nan_inf_filter, include_num_input_tokens_seen, log_level, log_level_replica, disable_tqdm, report_to, run_name, project, trackio_space_id, eval_strategy, eval_steps, eval_delay, per_device_eval_batch_size, prediction_loss_only, eval_on_start, eval_do_concat_batches, eval_use_gather_object, eval_accumulation_steps, include_for_metrics, batch_eval_metrics, save_only_model, save_strategy, save_steps, save_on_each_node, save_total_limit, enable_jit_checkpoint, push_to_hub, hub_token, hub_private_repo, hub_model_id, hub_strategy, hub_always_push, hub_revision, load_best_model_at_end, metric_for_best_model, greater_is_better, ignore_data_skip, restore_callback_states_from_checkpoint, full_determinism, seed, data_seed, use_cpu, accelerator_config, parallelism_config, dataloader_drop_last, dataloader_num_workers, dataloader_pin_memory, dataloader_persistent_workers, dataloader_prefetch_factor, remove_unused_columns, label_names, train_sampling_strategy, length_column_name, ddp_find_unused_parameters, ddp_bucket_cap_mb, ddp_broadcast_buffers, ddp_backend, ddp_timeout, fsdp, fsdp_config, deepspeed, debug, skip_memory_metrics, do_train, do_eval, do_predict, resume_from_checkpoint, warmup_ratio, logging_dir, local_rank)[39m
+
+[36mFile [39m[32m~/.local/lib/python3.12/site-packages/transformers/training_args.py:1586[39m, in [36mTrainingArguments.__post_init__[39m[34m(self)[39m
+[32m   1584[39m [38;5;66;03m# ── 8. Device Init ──[39;00m
+[32m   1585[39m [38;5;28;01mif[39;00m is_torch_available():
+[32m-> [39m[32m1586[39m     [38;5;28;43mself[39;49m[43m.[49m[43mdevice[49m
+[32m   1588[39m [38;5;66;03m# ── 9. TF32 ──[39;00m
+[32m   1589[39m [38;5;28;01mif[39;00m is_torch_available() [38;5;129;01mand[39;00m [38;5;28mself[39m.torch_compile:
+
+[36mFile [39m[32m~/.local/lib/python3.12/site-packages/transformers/training_args.py:1874[39m, in [36mTrainingArguments.device[39m[34m(self)[39m
+[32m   1870[39m [38;5;250m[39m[33;03m"""[39;00m
+[32m   1871[39m [33;03mThe device used by this process.[39;00m
+[32m   1872[39m [33;03m"""[39;00m
+[32m   1873[39m requires_backends([38;5;28mself[39m, [[33m"[39m[33mtorch[39m[33m"[39m])
+[32m-> [39m[32m1874[39m [38;5;28;01mreturn[39;00m [38;5;28;43mself[39;49m[43m.[49m[43m_setup_devices[49m
+
+[36mFile [39m[32m/usr/lib/python3.12/functools.py:995[39m, in [36mcached_property.__get__[39m[34m(self, instance, owner)[39m
+[32m    993[39m val = cache.get([38;5;28mself[39m.attrname, _NOT_FOUND)
+[32m    994[39m [38;5;28;01mif[39;00m val [38;5;129;01mis[39;00m _NOT_FOUND:
+[32m--> [39m[32m995[39m     val = [38;5;28;43mself[39;49m[43m.[49m[43mfunc[49m[43m([49m[43minstance[49m[43m)[49m
+[32m    996[39m     [38;5;28;01mtry[39;00m:
+[32m    997[39m         cache[[38;5;28mself[39m.attrname] = val
+
+[36mFile [39m[32m~/.local/lib/python3.12/site-packages/transformers/training_args.py:1765[39m, in [36mTrainingArguments._setup_devices[39m[34m(self)[39m
+[32m   1763[39m [38;5;28;01mif[39;00m [38;5;129;01mnot[39;00m is_sagemaker_mp_enabled():
+[32m   1764[39m     [38;5;28;01mif[39;00m [38;5;129;01mnot[39;00m is_accelerate_available():
+[32m-> [39m[32m1765[39m         [38;5;28;01mraise[39;00m [38;5;167;01mImportError[39;00m(
+[32m   1766[39m             [33mf[39m[33m"[39m[33mUsing the `Trainer` with `PyTorch` requires `accelerate>=[39m[38;5;132;01m{[39;00mACCELERATE_MIN_VERSION[38;5;132;01m}[39;00m[33m`: [39m[33m"[39m
+[32m   1767[39m             [33mf[39m[33m"[39m[33mPlease run `pip install transformers[torch]` or `pip install [39m[33m'[39m[33maccelerate>=[39m[38;5;132;01m{[39;00mACCELERATE_MIN_VERSION[38;5;132;01m}[39;00m[33m'[39m[33m`[39m[33m"[39m
+[32m   1768[39m         )
+[32m   1769[39m [38;5;66;03m# Build kwargs for PartialState; actual init happens below[39;00m
+[32m   1770[39m accelerator_state_kwargs: [38;5;28mdict[39m[[38;5;28mstr[39m, Any] = {[33m"[39m[33menabled[39m[33m"[39m: [38;5;28;01mTrue[39;00m, [33m"[39m[33muse_configured_state[39m[33m"[39m: [38;5;28;01mFalse[39;00m}
+
+[31mImportError[39m: Using the `Trainer` with `PyTorch` requires `accelerate>=1.1.0`: Please run `pip install transformers[torch]` or `pip install 'accelerate>=1.1.0'`
+

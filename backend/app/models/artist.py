@@ -1,0 +1,32 @@
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import String, DateTime, Text, Integer
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db.database import Base
+
+
+class Artist(Base):
+    __tablename__ = "artists"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    name: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    bio: Mapped[str | None] = mapped_column(Text, nullable=True)
+    image_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    genre: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    monthly_listeners: Mapped[int] = mapped_column(Integer, default=0)
+    spotify_id: Mapped[str | None] = mapped_column(String(100), nullable=True, unique=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )
+
+    # Relationships
+    albums = relationship("Album", back_populates="artist", lazy="selectin")
+    tracks = relationship("Track", back_populates="artist", lazy="selectin")
+
+    def __repr__(self):
+        return f"<Artist {self.name}>"
