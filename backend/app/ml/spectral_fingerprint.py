@@ -8,7 +8,10 @@ Algorithm:
 4. Pair nearby peaks into combinatorial hashes:  hash(f1, f2, Δt) + anchor time
 5. Store/query these hashes for robust recognition even with noisy mic input.
 
-Each track yields ~3 000–8 000 hashes depending on length and audio complexity.
+Each track yields ~14 000 hashes per minute of audio (~50 000 for a typical song).
+
+Parameters were tuned with scripts/benchmark_recognition.py (real tracks, 10 s clips
+under white/pink noise, background music, phone band-limit and room reverb).
 """
 
 import hashlib
@@ -31,7 +34,8 @@ FFT_WINDOW = 4096            # ~0.37 s window at 11025 Hz
 HOP_SIZE = FFT_WINDOW // 4   # 75 % overlap → ~32 frames/s
 
 # ── Peak picking ────────────────────────────────────────────────────
-PEAK_NEIGHBORHOOD = 80       # local-max filter size (freq × time)
+PEAK_NEIGHBORHOOD = 25       # local-max filter size (freq × time); smaller = denser peaks,
+                             # more of them survive noise (80 -> 25: 39% -> 91% noisy-clip accuracy)
 MIN_AMPLITUDE = 10           # dB above spectrogram floor
 
 # ── Combinatorial hashing (target zone) ─────────────────────────────
@@ -41,9 +45,10 @@ TARGET_T_MAX = 60            # max time delta (~2 s)
 TARGET_F_RANGE = 4000        # max freq delta (Hz) for pairing
 
 # ── Matching ────────────────────────────────────────────────────────
-MIN_HASH_MATCHES = 15        # minimum hash collisions to consider a candidate
-MIN_TIME_COHERENT = 8        # minimum votes in the best time-offset bin
-MAX_QUERY_HASHES = 512       # cap query size to keep matching CPU bounded
+MIN_TIME_COHERENT = 8        # minimum votes in the best time-offset bin to accept a match
+MIN_COHERENT_RATIO = 3.0     # winner needs this many times the runner-up's votes
+STRONG_MATCH_VOTES = 40      # votes at which match strength saturates (for confidence)
+MAX_QUERY_HASHES = 4000      # cap query size to keep matching CPU / DB lookups bounded
 
 
 def _cap_query_hashes(query_hashes: list[tuple[int, float]]) -> list[tuple[int, float]]:
@@ -128,7 +133,14 @@ def generate_hashes(audio_data: bytes) -> list[tuple[int, float]]:
         Typically 3000–8000 per full track, 200–500 per 10 s clip.
     """
     samples = _decode_to_mono_pcm(audio_data)
-    if samples is None or len(samples) < SAMPLE_RATE:
+    if samples is None:
+        return []
+    return generate_hashes_from_samples(samples)
+
+
+def generate_hashes_from_samples(samples: np.ndarray) -> list[tuple[int, float]]:
+    """Same as generate_hashes, for mono float32 samples already at SAMPLE_RATE."""
+    if len(samples) < SAMPLE_RATE:
         return []
 
     spec = _spectrogram(samples)
@@ -163,92 +175,15 @@ def generate_hashes(audio_data: bytes) -> list[tuple[int, float]]:
     return hashes
 
 
-def match_hashes(
+def _score_candidates(
     query_hashes: list[tuple[int, float]],
     stored_hashes: dict[int, list[tuple[str, float]]],
-) -> Optional[dict]:
-    """
-    Match query hashes against stored hash index.
-
-    Args:
-        query_hashes: [(hash_value, query_time_offset), ...]
-        stored_hashes: {hash_value: [(track_id, stored_time_offset), ...], ...}
-
-    Returns:
-        {"track_id": str, "confidence": float, "n_matches": int} or None
-    """
-    if not query_hashes or not stored_hashes:
-        return None
-
-    query_hashes = _cap_query_hashes(query_hashes)
-
-    # Collect time-difference hits per track
-    # key = track_id, value = list of (stored_time - query_time) deltas
-    track_deltas: dict[str, list[float]] = {}
-
-    for q_hash, q_time in query_hashes:
-        entries = stored_hashes.get(q_hash)
-        if not entries:
-            continue
-        for track_id, s_time in entries:
-            delta = round(s_time - q_time, 2)
-            track_deltas.setdefault(track_id, []).append(delta)
-
-    if not track_deltas:
-        return None
-
-    best_track = None
-    best_coherent = 0
-    best_total = 0
-    all_candidates: list[dict] = []
-
-    for track_id, deltas in track_deltas.items():
-        n_total = len(deltas)
-        if n_total < MIN_HASH_MATCHES:
-            continue
-
-        # Histogram of time deltas (bin width ~0.3 s)
-        delta_arr = np.array(deltas)
-        if delta_arr.max() - delta_arr.min() < 0.01:
-            n_coherent = n_total
-        else:
-            bins = max(10, int((delta_arr.max() - delta_arr.min()) / 0.3))
-            counts, _ = np.histogram(delta_arr, bins=bins)
-            n_coherent = int(counts.max())
-
-        all_candidates.append({
-            "track_id": track_id,
-            "n_coherent": n_coherent,
-            "n_total": n_total,
-        })
-
-        if n_coherent > best_coherent:
-            best_coherent = n_coherent
-            best_total = n_total
-            best_track = track_id
-
-    if best_track is None or best_coherent < MIN_TIME_COHERENT:
-        return None
-
-    # Confidence: ratio of coherent matches to query hash count
-    confidence = min(1.0, best_coherent / max(len(query_hashes) * 0.05, 1))
-
-    return {
-        "track_id": best_track,
-        "confidence": round(confidence, 4),
-        "n_matches": best_total,
-        "n_coherent": best_coherent,
-    }
-
-
-def match_hashes_top_n(
-    query_hashes: list[tuple[int, float]],
-    stored_hashes: dict[int, list[tuple[str, float]]],
-    n: int = 5,
 ) -> list[dict]:
     """
-    Return top-N candidates with their scores.
-    Each entry: {"track_id", "n_coherent", "n_total", "confidence"}
+    Count time-coherent hash hits per track, best first.
+
+    A true match has many hits with the same (stored_time - query_time) delta,
+    so the size of the largest delta-histogram bin ("n_coherent") is the score.
     """
     if not query_hashes or not stored_hashes:
         return []
@@ -270,6 +205,7 @@ def match_hashes_top_n(
         if n_total < 2:
             continue
 
+        # Histogram of time deltas (bin width ~0.3 s)
         delta_arr = np.array(deltas)
         if delta_arr.max() - delta_arr.min() < 0.01:
             n_coherent = n_total
@@ -278,13 +214,66 @@ def match_hashes_top_n(
             counts, _ = np.histogram(delta_arr, bins=bins)
             n_coherent = int(counts.max())
 
-        confidence = min(1.0, n_coherent / max(len(query_hashes) * 0.05, 1))
         candidates.append({
             "track_id": track_id,
             "n_coherent": n_coherent,
             "n_total": n_total,
-            "confidence": round(confidence, 4),
+            "confidence": round(min(1.0, n_coherent / STRONG_MATCH_VOTES), 4),
         })
 
     candidates.sort(key=lambda c: c["n_coherent"], reverse=True)
-    return candidates[:n]
+    return candidates
+
+
+def match_hashes(
+    query_hashes: list[tuple[int, float]],
+    stored_hashes: dict[int, list[tuple[str, float]]],
+) -> Optional[dict]:
+    """
+    Match query hashes against stored hash index.
+
+    A match is accepted only if the best track has at least MIN_TIME_COHERENT
+    coherent votes and clearly beats the runner-up (MIN_COHERENT_RATIO).
+    The ratio test scales with the query: a fixed threshold either rejects
+    noisy clips or lets random collisions through on dense fingerprints.
+
+    Args:
+        query_hashes: [(hash_value, query_time_offset), ...]
+        stored_hashes: {hash_value: [(track_id, stored_time_offset), ...], ...}
+
+    Returns:
+        {"track_id", "confidence", "n_matches", "n_coherent"} or None
+    """
+    candidates = _score_candidates(query_hashes, stored_hashes)
+    if not candidates:
+        return None
+
+    best = candidates[0]
+    runner_up = candidates[1]["n_coherent"] if len(candidates) > 1 else 0
+    if best["n_coherent"] < MIN_TIME_COHERENT:
+        return None
+    if best["n_coherent"] < MIN_COHERENT_RATIO * max(runner_up, 1):
+        return None
+
+    # Confidence: vote strength scaled by how decisively the winner beats the runner-up.
+    margin = 1.0 - runner_up / best["n_coherent"]
+    confidence = min(1.0, best["n_coherent"] / STRONG_MATCH_VOTES) * margin
+
+    return {
+        "track_id": best["track_id"],
+        "confidence": round(confidence, 4),
+        "n_matches": best["n_total"],
+        "n_coherent": best["n_coherent"],
+    }
+
+
+def match_hashes_top_n(
+    query_hashes: list[tuple[int, float]],
+    stored_hashes: dict[int, list[tuple[str, float]]],
+    n: int = 5,
+) -> list[dict]:
+    """
+    Return top-N candidates with their scores.
+    Each entry: {"track_id", "n_coherent", "n_total", "confidence"}
+    """
+    return _score_candidates(query_hashes, stored_hashes)[:n]

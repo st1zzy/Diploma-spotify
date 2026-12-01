@@ -160,6 +160,39 @@ JWT_SECRET_KEY=your-secret-key-change-in-prod
 - **Emotions**: 8 базовых эмоций (joy, sadness, anger, fear, love, surprise, disgust, anticipation)
 
 ### Audio Fingerprinting
-- **Chromaprint/fpcalc** — основной метод
-- **Librosa MFCC** — fallback
-- Character + bit similarity matching
+- **Спектральные пики (Shazam-like)** — основной метод: STFT → локальные максимумы спектрограммы → хэши пар пиков `(f1, f2, Δt)` → голосование по согласованному сдвигу во времени
+- Решение о совпадении: ≥ 8 согласованных голосов и отрыв от второго кандидата минимум в 3 раза (иначе «не распознано», без угадывания)
+- **Chromaprint/fpcalc** — запасной метод (Hamming distance с выравниванием)
+
+Устойчивость к шуму (`scripts/benchmark_recognition.py`: 15 реальных треков, 10-секундные фрагменты: 550 запросов к 11 трекам в индексе и 200 запросов незнакомых треков для оценки ложных срабатываний):
+
+| Условие записи | Было | Стало |
+|---|---|---|
+| Чистая запись | 96% | 100% |
+| Белый шум, SNR 5 дБ | 18% | 95% |
+| Белый шум, SNR 0 дБ | 4% | 62% |
+| Розовый шум, SNR 0 дБ | 18% | 89% |
+| Фоновая музыка, SNR 0 дБ | 29% | 84% |
+| Телефонная полоса + шум 10 дБ | 58% | 100% |
+| Комната (реверберация) + шум 5 дБ | 0% | 93% |
+| **Среднее по 10 условиям** | **38%** | **92%** |
+
+Неверных ответов и ложных срабатываний на незнакомых треках: 0 в обоих вариантах.
+
+После изменения параметров отпечатков нужно пересчитать индекс:
+
+```bash
+cd backend && python -m scripts.reindex_spectral_hashes
+```
+
+## Тесты
+
+```bash
+cd backend
+python -m pytest                              # unit + end-to-end тесты (нужен ffmpeg)
+python -m scripts.benchmark_recognition       # бенчмарк распознавания под шумом
+```
+
+- `tests/test_spectral_fingerprint.py` — матчинг хэшей, распознавание синтетических треков с шумом
+- `tests/test_chromaprint_matching.py` — Chromaprint-матчинг, слияние кандидатов
+- `tests/test_recommender.py` — векторы признаков, content-based (precision@k), collaborative, hybrid, «Моя волна»

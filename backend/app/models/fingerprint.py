@@ -36,7 +36,7 @@ class AudioFingerprint(Base):
 class SpectralHash(Base):
     """
     Shazam-style spectral peak hash.
-    Each track produces ~3000-8000 rows.  Hash lookup + time-coherence check
+    Each track produces ~14 000 rows per minute of audio.  Hash lookup + time-coherence check
     gives robust recognition even from noisy phone-mic recordings.
     """
     __tablename__ = "spectral_hashes"

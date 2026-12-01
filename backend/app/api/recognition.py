@@ -286,6 +286,7 @@ async def _identify_audio_impl(
             continue
 
         logger.info("%s produced %d spectral hashes from %d bytes", variant_label, len(query_hashes), len(variant))
+        match_is_legacy = False
 
         if not query_hashes:
             continue
@@ -303,19 +304,23 @@ async def _identify_audio_impl(
                     legacy_match, legacy_top5 = await _legacy_fingerprint_match(db, variant)
                     if legacy_match is not None:
                         match = legacy_match
+                        match_is_legacy = True
                     top5 = _merge_candidate_lists(top5, legacy_top5, limit=5)
             else:
                 logger.info("%s: no spectral collisions; trying legacy fallback", variant_label)
                 used_legacy_fallback = True
                 match, top5 = await _legacy_fingerprint_match(db, variant)
+                match_is_legacy = match is not None
         except Exception as e:
             logger.warning("%s: spectral matching unavailable (%s), fallback to legacy", variant_label, e)
             await db.rollback()
             used_legacy_fallback = True
             match, top5 = await _legacy_fingerprint_match(db, variant)
+            match_is_legacy = match is not None
 
-        # Extra guard against ambiguous winners in noisy recordings.
-        if match is not None and top5:
+        # Extra guard against ambiguous Chromaprint winners in noisy recordings.
+        # Spectral matches are already checked against the runner-up in match_hashes.
+        if match is not None and match_is_legacy and top5:
             best = float(top5[0].get("confidence", 0.0) or 0.0)
             second = float(top5[1].get("confidence", 0.0) or 0.0) if len(top5) > 1 else 0.0
             if best < 0.18 or (best - second) < 0.04:

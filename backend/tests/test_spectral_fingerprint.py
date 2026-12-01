@@ -8,7 +8,8 @@ import pytest
 
 from app.ml.spectral_fingerprint import (
     MAX_QUERY_HASHES,
-    MIN_HASH_MATCHES,
+    MIN_COHERENT_RATIO,
+    MIN_TIME_COHERENT,
     _cap_query_hashes,
     generate_hashes,
     match_hashes,
@@ -45,7 +46,7 @@ def test_match_finds_track_with_constant_time_offset():
     assert result is not None
     assert result["track_id"] == "a"
     assert result["n_coherent"] == 40
-    assert result["confidence"] == 1.0
+    assert result["confidence"] == 1.0  # strong and no competitor
 
 
 def test_time_coherence_beats_raw_hash_count():
@@ -59,11 +60,29 @@ def test_time_coherence_beats_raw_hash_count():
     assert result["track_id"] == "true"
 
 
-def test_too_few_matches_is_rejected():
-    n = MIN_HASH_MATCHES - 1
+def test_too_few_coherent_votes_is_rejected():
+    n = MIN_TIME_COHERENT - 1
     stored = [(h, h * 0.1 + 3.0) for h in range(n)]
     query = [(h, h * 0.1) for h in range(n)]
     assert match_hashes(query, _index_from({"a": stored})) is None
+
+
+def test_ambiguous_winner_is_rejected():
+    # Runner-up is close to the winner -> refuse to answer rather than guess.
+    query = [(h, h * 0.1) for h in range(60)]
+    a = [(h, h * 0.1 + 1.0) for h in range(30)]
+    b = [(h, h * 0.1 + 7.0) for h in range(30, 30 + int(30 / MIN_COHERENT_RATIO) + 2)]
+    assert match_hashes(query, _index_from({"a": a, "b": b})) is None
+    assert match_hashes_top_n(query, _index_from({"a": a, "b": b}))[0]["track_id"] == "a"
+
+
+def test_clear_winner_over_weak_runner_up_is_accepted():
+    query = [(h, h * 0.1) for h in range(60)]
+    a = [(h, h * 0.1 + 1.0) for h in range(30)]
+    b = [(h, h * 0.1 + 7.0) for h in range(30, 30 + int(30 / MIN_COHERENT_RATIO) - 2)]
+    result = match_hashes(query, _index_from({"a": a, "b": b}))
+    assert result["track_id"] == "a"
+    assert 0 < result["confidence"] < 1  # lowered by the runner-up
 
 
 def test_top_n_is_sorted_and_limited():
