@@ -169,16 +169,14 @@ def chromaprint_raw(path: Path) -> tuple[list | None, int]:
 
 def insert_spectral_for_bytes(conn, track_id: str, audio_data: bytes) -> int:
     pairs = generate_hashes(audio_data)
-    n = 0
-    for h, toff in pairs:
+    if pairs:
         conn.execute(
             text(
                 "INSERT INTO spectral_hashes (hash_value, track_id, time_offset) VALUES (:h, :tid, :toff)"
             ),
-            {"h": int(h), "tid": track_id, "toff": float(toff)},
+            [{"h": int(h), "tid": track_id, "toff": float(toff)} for h, toff in pairs],
         )
-        n += 1
-    return n
+    return len(pairs)
 
 
 def ytdlp_base() -> list[str]:

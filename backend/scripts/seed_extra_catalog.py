@@ -178,16 +178,14 @@ def _insert_spectral_hashes(conn, track_id: str, audio_data: bytes) -> int:
     if not pairs:
         print("  [!] spectral: no hashes (audio too short or decode failed)")
         return 0
-    n = 0
-    for h, toff in pairs:
-        conn.execute(
-            text(
-                "INSERT INTO spectral_hashes (hash_value, track_id, time_offset) "
-                "VALUES (:h, :tid, :toff)"
-            ),
-            {"h": int(h), "tid": track_id, "toff": float(toff)},
-        )
-        n += 1
+    conn.execute(
+        text(
+            "INSERT INTO spectral_hashes (hash_value, track_id, time_offset) "
+            "VALUES (:h, :tid, :toff)"
+        ),
+        [{"h": int(h), "tid": track_id, "toff": float(toff)} for h, toff in pairs],
+    )
+    n = len(pairs)
     print(f"  [+] spectral_hashes: {n} rows")
     return n
 
